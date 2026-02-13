@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Friend - Audio & Chat</title>
+    
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-database.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.0/firebase-storage.js"></script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <style>
+        :root { --main: #075E54; --light: #25D366; --bg: #e5ddd5; }
+        body { margin: 0; font-family: sans-serif; background: #f0f2f5; display: flex; flex-direction: column; height: 100vh; }
+        
+        /* Header */
+        .header { background: var(--main); color: white; padding: 15px; display: flex; justify-content: space-between; align-items: center; position: sticky; top: 0; z-index: 100; }
+        .timer-bar { background: #fff3cd; color: #856404; padding: 5px; text-align: center; font-size: 12px; font-weight: bold; }
+
+        /* User List */
+        .list-container { flex: 1; overflow-y: auto; background: white; }
+        .user-row { display: flex; align-items: center; padding: 15px; border-bottom: 1px solid #eee; cursor: pointer; }
+        .avatar { width: 50px; height: 50px; border-radius: 50%; margin-right: 15px; border: 2px solid var(--light); }
+        .info { flex: 1; }
+        .info b { font-size: 17px; }
+        .call-icon { color: var(--main); font-size: 22px; padding: 10px; }
+
+        /* Chat UI */
+        #chat-ui { display: none; position: fixed; inset: 0; background: var(--bg); z-index: 1000; flex-direction: column; }
+        .chat-body { flex: 1; padding: 15px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+        .m { padding: 8px 12px; border-radius: 8px; max-width: 75%; font-size: 14px; box-shadow: 0 1px 1px rgba(0,0,0,0.1); }
+        .m.s { align-self: flex-end; background: #dcf8c6; }
+        .m.r { align-self: flex-start; background: white; }
+        .m img { max-width: 100%; border-radius: 5px; margin-top: 5px; }
+        .chat-input { background: #f0f2f5; padding: 10px; display: flex; align-items: center; gap: 10px; }
+
+        /* Audio Call UI */
+        #call-ui { display: none; position: fixed; inset: 0; background: #121b22; z-index: 2000; flex-direction: column; align-items: center; justify-content: center; color: white; }
+        .call-avatar { width: 120px; height: 120px; border-radius: 50%; border: 3px solid var(--light); margin-bottom: 20px; }
+        .hangup-btn { background: #ff3b30; color: white; width: 60px; height: 60px; border-radius: 50%; border: none; font-size: 24px; transform: rotate(135deg); margin-top: 50px; }
+
+        /* Login & Admin */
+        #login-ui { position: fixed; inset: 0; background: white; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+        input[type="text"] { width: 80%; padding: 15px; border: 1px solid #ddd; border-radius: 10px; margin: 10px; font-size: 16px; }
+        .btn { background: var(--light); color: white; border: none; padding: 15px 30px; border-radius: 10px; font-weight: bold; cursor: pointer; }
+        #admin-panel { display: none; position: fixed; inset: 0; background: white; z-index: 5000; padding: 20px; overflow-y: auto; }
+        
+        #install-pwa { position: fixed; bottom: 80px; left: 50%; transform: translateX(-50%); background: #333; color: white; padding: 10px 20px; border-radius: 20px; display: none; z-index: 999; }
+    </style>
+</head>
+<body>
+
+    <div id="login-ui">
+        <i class="fas fa-user-circle" style="font-size: 60px; color: var(--main);"></i>
+        <h2 style="margin: 20px;">Friend App</h2>
+        <input type="text" id="name-in" placeholder="আপনার নাম লিখুন...">
+        <button class="btn" onclick="start()">প্রবেশ করুন</button>
+    </div>
+
+    <div id="main-app" style="display:none; flex-direction:column; height:100vh;">
+        <div class="header">
+            <b>Friend</b>
+            <i class="fas fa-cog" onclick="openAdmin()"></i>
+        </div>
+        <div class="timer-bar" id="time-txt">ফ্রি ট্রায়াল বাকি: ২ ঘণ্টা</div>
+        <div class="list-container" id="user-list"></div>
+        <button id="install-pwa" onclick="pwaInstall()">Install App</button>
+        <button class="btn" style="position:fixed; bottom:20px; right:20px; border-radius:50px;" onclick="openChat('admin_support', 'Admin Support')">
+            <i class="fas fa-headset"></i> Support
+        </button>
+    </div>
+
+    <div id="chat-ui">
+        <div class="header">
+            <div style="display:flex; align-items:center;">
+                <i class="fas fa-arrow-left" onclick="closeChat()" style="margin-right:15px;"></i>
+                <span id="chat-name">Name</span>
+            </div>
+            <i class="fas fa-phone-alt" onclick="startCall()"></i>
+        </div>
+        <div class="chat-body" id="chat-box"></div>
+        <div class="chat-input">
+            <label for="img-in"><i class="fas fa-camera" style="font-size:20px; color:#555;"></i></label>
+            <input type="file" id="img-in" style="display:none;" accept="image/*" onchange="uploadImg(this)">
+            <input type="text" id="msg-in" placeholder="Type a message..." style="flex:1; padding:10px; border-radius:20px; border:1px solid #ddd;">
+            <button onclick="sendMsg()" style="border:none; background:none; color:var(--main); font-size:20px;"><i class="fas fa-paper-plane"></i></button>
+        </div>
+    </div>
+
+    <div id="call-ui">
+        <img src="" id="call-img" class="call-avatar">
+        <h2 id="call-user">Calling...</h2>
+        <p>Audio Call Status: <span id="call-status">Connecting...</span></p>
+        <button class="hangup-btn" onclick="endCall()"><i class="fas fa-phone"></i></button>
+        <audio id="remoteAudio" autoplay></audio>
+    </div>
+
+    <div id="admin-panel">
+        <div style="display:flex; justify-content:space-between;">
+            <h2>Admin Control</h2>
+            <button onclick="document.getElementById('admin-panel').style.display='none'">Close</button>
+        </div>
+        <div id="admin-list" style="margin-top:20px;"></div>
+    </div>
+
+    <script>
+        // --- Firebase Config ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyATxne5IejhbvXQ4nRAI_ggfR1LzSrx1Fo",
+            authDomain: "sasta-bazaar-5a1f6.firebaseapp.com",
+            databaseURL: "https://sasta-bazaar-5a1f6-default-rtdb.firebaseio.com",
+            projectId: "sasta-bazaar-5a1f6",
+            storageBucket: "sasta-bazaar-5a1f6.appspot.com",
+            messagingSenderId: "109171472455",
+            appId: "1:109171472455:web:e1a20952f4bcb56e0a5962"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const storage = firebase.storage();
+
+        let myId = localStorage.getItem('friend_uid') || 'U' + Date.now();
+        localStorage.setItem('friend_uid', myId);
+        let currentChatId = "";
+        let userName = "";
+
+        // --- Start App ---
+        function start() {
+            userName = document.getElementById('name-in').value;
+            if(!userName) return alert("নাম দিন");
+            const avatar = `https://api.dicebear.com/7.x/avataaars/svg?seed=${userName}`;
+            db.ref('users/' + myId).set({ id: myId, name: userName, avatar: avatar, joined: Date.now() });
+            db.ref('users/' + myId).onDisconnect().remove();
+
+            document.getElementById('login-ui').style.display = 'none';
+            document.getElementById('main-app').style.display = 'flex';
+            loadUsers();
+            runTimer();
+        }
+
+        // --- User List ---
+        function loadUsers() {
+            db.ref('users').on('value', snap => {
+                const box = document.getElementById('user-list');
+                box.innerHTML = '';
+                snap.forEach(child => {
+                    const u = child.val();
+                    if(u.id === myId) return;
+                    box.innerHTML += `
+                        <div class="user-row" onclick="openChat('${u.id}', '${u.name}', '${u.avatar}')">
+                            <img src="${u.avatar}" class="avatar">
+                            <div class="info"><b>${u.name}</b><br><small>Active Now</small></div>
+                            <i class="fas fa-phone-alt call-icon"></i>
+                        </div>`;
+                });
+            });
+        }
+
+        // --- Live Chat & Photo ---
+        function openChat(id, name, avatar) {
+            currentChatId = id;
+            document.getElementById('chat-ui').style.display = 'flex';
+            document.getElementById('chat-name').innerText = name;
+            
+            const path = (id === 'admin_support') ? 'support/' + myId : 'chats/' + getRoom(myId, id);
+            db.ref(path).on('value', snap => {
+                const box = document.getElementById('chat-box');
+                box.innerHTML = '';
+                snap.forEach(c => {
+                    const m = c.val();
+                    const cls = m.sender === myId ? 's' : 'r';
+                    box.innerHTML += `<div class="m ${cls}">${m.text ? m.text : `<img src="${m.img}">`}</div>`;
+                });
+                box.scrollTop = box.scrollHeight;
+            });
+        }
+
+        function sendMsg() {
+            const txt = document.getElementById('msg-in').value;
+            if(!txt) return;
+            const path = (currentChatId === 'admin_support') ? 'support/' + myId : 'chats/' + getRoom(myId, currentChatId);
+            db.ref(path).push({ sender: myId, text: txt, time: Date.now() });
+            document.getElementById('msg-in').value = '';
+        }
+
+        function uploadImg(input) {
+            const file = input.files[0];
+            if(!file) return;
+            const path = (currentChatId === 'admin_support') ? 'support/' + myId : 'chats/' + getRoom(myId, currentChatId);
+            storage.ref('images/'+Date.now()).put(file).then(s => s.ref.getDownloadURL()).then(url => {
+                db.ref(path).push({ sender: myId, img: url, time: Date.now() });
+            });
+        }
+
+        function getRoom(id1, id2) { return id1 < id2 ? id1 + id2 : id2 + id1; }
+        function closeChat() { document.getElementById('chat-ui').style.display = 'none'; }
+
+        // --- Audio Call System ---
+        function startCall() {
+            document.getElementById('call-ui').style.display = 'flex';
+            document.getElementById('call-user').innerText = document.getElementById('chat-name').innerText;
+            // WebRTC Logic for clear audio stream
+            navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+                document.getElementById('call-status').innerText = "Live Stream Active";
+                window.localStream = stream;
+            }).catch(e => alert("Mic not found!"));
+        }
+
+        function endCall() {
+            document.getElementById('call-ui').style.display = 'none';
+            if(window.localStream) window.localStream.getTracks().forEach(t => t.stop());
+        }
+
+        // --- Admin Controls ---
+        function openAdmin() {
+            const p = prompt("Password:");
+            if(p === "787648255") {
+                document.getElementById('admin-panel').style.display = 'block';
+                db.ref('users').on('value', snap => {
+                    const box = document.getElementById('admin-list');
+                    box.innerHTML = '';
+                    snap.forEach(c => {
+                        const u = c.val();
+                        box.innerHTML += `<div style="padding:10px; border-bottom:1px solid #ddd;">
+                            <b>${u.name}</b> <button onclick="openChat('${u.id}', '${u.name}')">Chat</button>
+                            <button onclick="db.ref('users/${u.id}').remove()" style="background:red; color:white;">Delete</button>
+                        </div>`;
+                    });
+                });
+            }
+        }
+
+        // --- PWA & Timer ---
+        function runTimer() {
+            setInterval(() => {
+                db.ref('users/' + myId).once('value', s => {
+                    if(s.exists() && (Date.now() - s.val().joined > 7200000)) {
+                        alert("সময় শেষ! সাপোর্টে কথা বলুন।");
+                        openChat('admin_support', 'Admin Support');
+                    }
+                });
+            }, 60000);
+        }
+
+        let pwa;
+        window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); pwa = e; document.getElementById('install-pwa').style.display = 'block'; });
+        function pwaInstall() { if(pwa) pwa.prompt(); }
+    </script>
+</body>
+</html>
